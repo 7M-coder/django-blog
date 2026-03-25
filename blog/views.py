@@ -1,151 +1,75 @@
-# from django.shortcuts import render
-# from django.http import JsonResponse
-# from .models import Post
-# from django.views.decorators.http import require_GET
-# from django.views.decorators.csrf import csrf_exempt
-# import json
-
-
-# # Create your views here.
-# @csrf_exempt #middleware to allow us to make api request from postman (outside the browser)
-# def posts(request):
-  
-#   if request.method == 'GET':
-#     posts = Post.objects.all().values("title", "content", "updated_at")
-#     print(Post.objects.all())
-#     return JsonResponse({"data": list(posts)})
-  
-#   elif request.method == 'POST':
-#     try:
-#       data = json.loads(request.body)
-#       title = data.get('title')
-#       content = data.get('content')
-#       return JsonResponse({
-#         "message": "تم إنشاء المنشور بنجاح",
-#       }, status=201)
-#     except KeyError:
-#       # لو أرسل طلب بدون عنوان أو محتوى
-#       return JsonResponse({
-#         "message": "يجب إدخال عنوان و محتوى للمنشور"
-#       }, status=400)
-#     except json.JSONDecodeError:
-#       # لو أرسل JSON صيغته مضروبة
-#       return JsonResponse({
-#         "message": "JSON غير صالح"
-#       }, status=400)
-
-# @csrf_exempt
-# def post_detail(request, id): 
-#   try:
-#     post = Post.objects.get(id=id)
-#   except Post.DoesNotExist:
-#     return JsonResponse({
-#       "message": "لم يتم العثور على المنشور"
-#     }, status=404)
-  
-#   if request.method == 'GET':
-#     return JsonResponse({
-#       "data": {
-#         "title": post.title,
-#         "content": post.content,
-#         "created_at": post.created_at,
-#         "updated_at": post.updated_at
-#       }
-#     })
-
-import json
-from django.http import JsonResponse
-from django.views import View  # نستدعي الكلاس الأساسي
-from django.utils.decorators import method_decorator # أداة تطبيق المُغلفات على الكلاسات
-from django.views.decorators.csrf import csrf_exempt
-from .models import Post
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework import status
 from django.shortcuts import get_object_or_404
+from .models import Post
+from .serializers import PostSerializer
 
-# ==========================================
-# كلاس جلب الكل والإضافة (يعادل index و store)
-# ==========================================
-@method_decorator(csrf_exempt, name='dispatch')
-class PostList(View):
+# =========================================================
+# الكلاس الأول: للتعامل مع القائمة كاملة (يعادل index و store)
+# الرابط: /api/posts/
+# =========================================================
+class PostList(APIView):
     
+    # دالة جلب كل المقالات (GET)
     def get(self, request):
-        posts = Post.objects.all().values("id", "title", "content", "updated_at")
-        return JsonResponse({"data": list(posts)})
+        posts = Post.objects.all()
+        # نمرر المقالات للـ Serializer عشان يحولها JSON
+        # many=True ضرورية هنا لأننا نمرر مصفوفة (QuerySet) مو كائن واحد
+        serializer = PostSerializer(posts, many=True)
+        return Response({"data": serializer.data})
     
+    # دالة إنشاء مقالة جديدة (POST)
     def post(self, request):
-
-        try:
-            data = json.loads(request.body)
-            title = data['title']
-            content = data['content']
+        # نمرر البيانات اللي جاية من الطلب (سواء JSON أو Form) للـ Serializer
+        serializer = PostSerializer(data=request.data)
+        
+        # الفالديشن التلقائي (يتأكد من الحقول المطلوبة وطول النص وغيره)
+        if serializer.is_valid():
+            serializer.save() # يحفظ في الداتابيس مباشرة
+            return Response({
+                "message": "تم إنشاء المنشور بنجاح", 
+                "data": serializer.data
+            }, status=status.HTTP_201_CREATED)
             
-            # أنشأنا المنشور فعلياً في قاعدة البيانات
-            new_post = Post.objects.create(title=title, content=content)
-            
-            return JsonResponse({
-                "message": "تم إنشاء المنشور بنجاح",
-                "data": {"id": new_post.id, "title": new_post.title}
-            }, status=201)
-            
-        except KeyError:
-            return JsonResponse({"message": "يجب إدخال عنوان ومحتوى للمنشور"}, status=400)
-        except json.JSONDecodeError:
-            return JsonResponse({"message": "JSON غير صالح"}, status=400)
+        # لو الفالديشن فشل، نرجع الأخطاء (تعادل استجابة 422)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-# ==========================================
-# كلاس عرض مقالة معينة (يعادل show)
-# ==========================================
-@method_decorator(csrf_exempt, name='dispatch')
-class PostDetail(View):
+# =========================================================
+# الكلاس الثاني: للتعامل مع مقالة مفردة (يعادل show, update, destroy)
+# الرابط: /api/posts/<id>/
+# =========================================================
+class PostDetail(APIView):
     
-    def get(self, request, id): 
+    # دالة جلب مقالة واحدة (GET)
+    def get(self, request, id):
+        # الأداة السحرية: تجيب المقالة أو ترجع 404 فوراً
         post = get_object_or_404(Post, id=id)
+        
+        # نحول المقالة لـ JSON (بدون many=True لأنها مقالة وحدة)
+        serializer = PostSerializer(post)
+        return Response({"data": serializer.data})
 
-        return JsonResponse({
-            "data": {
-                "id": post.id,
-                "title": post.title,
-                "content": post.content,
-                "created_at": post.created_at,
-                "updated_at": post.updated_at
-            }
-        })
-
-
+    # دالة تعديل مقالة (PUT)
     def put(self, request, id):
         post = get_object_or_404(Post, id=id)
-        # 1. نتأكد إن المنشور موجود أول (نفس طريقة الـ GET)
         
+        # نمرر الكائن القديم، والبيانات الجديدة للـ Serializer
+        # عشان يعرف إنه جالس يسوي "تحديث" مو "إنشاء"
+        serializer = PostSerializer(post, data=request.data)
         
-        # 2. نقرأ البيانات الجديدة من الطلب
-        try:
-            data = json.loads(request.body)
-            
-            # نحدث الخصائص (استخدمنا get عشان لو ما أرسل حقل معين، نحتفظ بالقيمة القديمة)
-            post.title = data.get('title', post.title)
-            post.content = data.get('content', post.content)
-            
-            # نحفظ التعديلات في قاعدة البيانات
-            post.save()
-            
-            return JsonResponse({
+        if serializer.is_valid():
+            serializer.save()
+            return Response({
                 "message": "تم تحديث المنشور بنجاح",
-                "data": {
-                    "id": post.id,
-                    "title": post.title,
-                    "content": post.content,
-                    "updated_at": post.updated_at
-                }
+                "data": serializer.data
             })
             
-        except json.JSONDecodeError:
-            return JsonResponse({"message": "JSON غير صالح"}, status=400)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    # دالة حذف مقالة (DELETE)
     def delete(self, request, id):
-        # سطر واحد يغنيك عن الـ try و except و DoesNotExist!
-        post = get_object_or_404(Post, id=id) 
-        
-        # 2. نحذف المنشور من قاعدة البيانات
+        post = get_object_or_404(Post, id=id)
         post.delete()
-        
-        return JsonResponse({"message": "تم حذف المنشور بنجاح"}, status=200)
+        return Response({"message": "تم حذف المنشور بنجاح"}, status=status.HTTP_200_OK)

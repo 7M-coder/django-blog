@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'rest_framework.authtoken',
     'blog'
 ]
 
@@ -117,3 +118,16 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+
+REST_FRAMEWORK = {
+    # نحدد نوع الباجنيشن (نظام أرقام الصفحات زي ?page=2)
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    
+    # نحدد عدد العناصر في كل صفحة (مثلاً 2 للتجربة عشان نشوف النتيجة بسرعة)
+    'PAGE_SIZE': 2,
+
+    # الإعداد الجديد: تعريف أنواع التوثيق المقبولة في الـ API
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication', # التوثيق عبر التوكن
+    ],
+}
